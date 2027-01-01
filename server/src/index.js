@@ -6,6 +6,7 @@ import { Server } from "socket.io";
 import { auth } from "./auth.js";
 import { chat } from "./chat.js";
 import { initDb } from "./db.js";
+import { teams } from "./teams.js";
 
 if (!process.env.JWT_SECRET || !process.env.DATABASE_URL) {
   throw new Error("Set JWT_SECRET and DATABASE_URL in server/.env");
@@ -15,6 +16,7 @@ const app = express();
 app.use(express.json({ limit: "20kb" }));
 app.use(cookieParser());
 app.use("/api", auth);
+app.use("/api", teams);
 
 const server = createServer(app);
 const origin = process.env.CLIENT_ORIGIN ?? "http://localhost:5173";

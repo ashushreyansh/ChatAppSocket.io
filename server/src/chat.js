@@ -19,22 +19,28 @@ export function chat(io) {
   io.on("connection", (socket) => {
     const { user } = socket.data;
 
-    socket.on("join", async (room, done) => {
-      if (typeof room !== "string" || !room.trim() || typeof done !== "function") return;
+    socket.on("join", async (channelId, done) => {
+      if (!/^\d{1,9}$/.test(String(channelId)) || typeof done !== "function") return;
       try {
-        const name = room.trim().toLowerCase().slice(0, 40);
-        socket.data.room = name;
-        await socket.join(name);
+        const allowed = await db.query(
+          `SELECT 1 FROM channels c JOIN members m ON m.team_id = c.team_id
+           WHERE c.id = $1 AND m.user_id = $2`,
+          [channelId, user.id],
+        );
+        if (!allowed.rowCount) return;
+        const room = String(channelId);
+        socket.data.room = room;
+        await socket.join(room);
         const { rows } = await db.query(
           `SELECT * FROM (
              SELECT m.id, m.body, m.user_id AS "userId", u.name, m.created_at AS "createdAt"
              FROM messages m JOIN users u ON u.id = m.user_id
              WHERE m.room = $1 ORDER BY m.id DESC LIMIT 50
            ) recent ORDER BY id`,
-          [name],
+          [room],
         );
         done(rows);
-        await sendOnline(name);
+        await sendOnline(room);
       } catch (err) {
         console.error(err);
       }
@@ -44,11 +50,10 @@ export function chat(io) {
       const room = socket.data.room;
       if (!room || typeof text !== "string" || !text.trim() || typeof done !== "function") return;
       try {
-        const body = text.trim().slice(0, 2000);
         const { rows } = await db.query(
           `INSERT INTO messages (room, user_id, body) VALUES ($1, $2, $3)
            RETURNING id, body, user_id AS "userId", created_at AS "createdAt"`,
-          [room, user.id, body],
+          [room, user.id, text.trim().slice(0, 2000)],
         );
         io.to(room).emit("message", { ...rows[0], name: user.name });
         done();
