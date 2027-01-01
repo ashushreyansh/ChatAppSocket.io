@@ -39,5 +39,11 @@ export async function initDb() {
       name TEXT NOT NULL,
       UNIQUE (team_id, name)
     );
+    CREATE TABLE IF NOT EXISTS files (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      data BYTEA NOT NULL
+    );
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS file_id INTEGER REFERENCES files(id);
   `);
 }
