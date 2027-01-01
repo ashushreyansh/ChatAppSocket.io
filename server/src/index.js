@@ -4,6 +4,7 @@ import express from "express";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { auth } from "./auth.js";
+import { calls } from "./calls.js";
 import { chat } from "./chat.js";
 import { initDb } from "./db.js";
 import { files } from "./files.js";
@@ -23,6 +24,7 @@ const io = new Server(server, {
   allowRequest: (req, done) => done(null, req.headers.origin === origin),
 });
 chat(io);
+calls(io);
 
 app.use("/api", auth);
 app.use("/api", teams);
