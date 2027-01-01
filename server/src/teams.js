@@ -32,6 +32,19 @@ teams.get("/teams", route(async (req, res, user) => {
   res.json({ teams: rows });
 }));
 
+teams.get("/people", route(async (req, res, user) => {
+  const { rows } = await db.query(
+    `SELECT DISTINCT u.id, u.name
+     FROM members mine
+     JOIN members other ON other.team_id = mine.team_id
+     JOIN users u ON u.id = other.user_id
+     WHERE mine.user_id = $1 AND u.id <> $1
+     ORDER BY u.name`,
+    [user.id],
+  );
+  res.json({ people: rows });
+}));
+
 teams.post("/teams", route(async (req, res, user) => {
   const name = clean(req.body.name);
   if (!name) return res.status(400).json({ error: "Enter a team name." });

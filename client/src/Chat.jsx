@@ -25,8 +25,10 @@ function AddForm({ label, onAdd }) {
 
 export default function Chat({ user, onLogout }) {
   const [teams, setTeams] = useState([]);
+  const [people, setPeople] = useState([]);
   const [teamId, setTeamId] = useState(null);
   const [channelId, setChannelId] = useState(null);
+  const [personId, setPersonId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [online, setOnline] = useState([]);
   const [text, setText] = useState("");
@@ -35,8 +37,15 @@ export default function Chat({ user, onLogout }) {
 
   const team = teams.find((t) => t.id === teamId) ?? teams[0];
   const channel = team?.channels.find((c) => c.id === channelId) ?? team?.channels[0];
+  const person = people.find((p) => p.id === personId);
+  const target = person ? `dm:${person.id}` : channel?.id;
+  const title = person ? person.name : channel && `# ${channel.name}`;
 
-  const load = () => api("/teams").then((d) => setTeams(d.teams));
+  const load = async () => {
+    const [t, p] = await Promise.all([api("/teams"), api("/people")]);
+    setTeams(t.teams);
+    setPeople(p.people);
+  };
   const add = async (path, name) => {
     await api(path, { name });
     await load();
@@ -44,21 +53,25 @@ export default function Chat({ user, onLogout }) {
 
   useEffect(() => {
     load().catch((err) => alert(err.message));
+    // Pick up new members and channels when you return to the tab.
+    const refresh = () => load().catch(console.error);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
 
   useEffect(() => {
     setMessages([]);
     setOnline([]);
-    if (!channel?.id) return;
+    if (!target) return;
     const s = io();
     socket.current = s;
-    s.on("connect", () => s.emit("join", channel.id, setMessages));
+    s.on("connect", () => s.emit("join", target, setMessages));
     s.on("message", (m) => setMessages((all) => [...all, m]));
     s.on("online", setOnline);
     return () => {
       s.disconnect();
     };
-  }, [channel?.id]);
+  }, [target]);
 
   useEffect(() => {
     end.current?.scrollIntoView();
@@ -69,21 +82,30 @@ export default function Chat({ user, onLogout }) {
     if (text.trim()) socket.current?.emit("message", text, () => setText(""));
   }
 
+  function openChannel(id) {
+    setChannelId(id);
+    setPersonId(null);
+  }
+
   return (
     <div className="app">
       <nav>
         <h2>TeamChat</h2>
         {team && (
           <>
-            <select value={team.id} onChange={(e) => setTeamId(Number(e.target.value))} aria-label="Team">
+            <select value={team.id} onChange={(e) => { setTeamId(Number(e.target.value)); openChannel(null); }} aria-label="Team">
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
             <small>Invite code: {team.inviteCode}</small>
             {team.channels.map((c) => (
-              <button key={c.id} aria-current={c.id === channel.id} onClick={() => setChannelId(c.id)}># {c.name}</button>
+              <button key={c.id} aria-current={!person && c.id === channel.id} onClick={() => openChannel(c.id)}># {c.name}</button>
             ))}
             <AddForm label="New channel" onAdd={(name) => add(`/teams/${team.id}/channels`, name)} />
-            <h3>Online</h3>
+            <h3>Direct messages</h3>
+            {people.map((p) => (
+              <button key={p.id} aria-current={p.id === person?.id} onClick={() => setPersonId(p.id)}>{p.name}</button>
+            ))}
+            <h3>Here now</h3>
             {online.map((p) => <span key={p.id}>{p.name}</span>)}
           </>
         )}
@@ -93,7 +115,7 @@ export default function Chat({ user, onLogout }) {
         <button className="out" onClick={onLogout}>Sign out {user.name}</button>
       </nav>
       <main>
-        <header>{channel ? `# ${channel.name}` : "Create a team or join one with an invite code"}</header>
+        <header>{title || "Create a team or join one with an invite code"}</header>
         <div className="messages">
           {messages.map((m) => (
             <article key={m.id} className={m.userId === user.id ? "mine" : ""}>
@@ -103,9 +125,9 @@ export default function Chat({ user, onLogout }) {
           ))}
           <div ref={end} />
         </div>
-        {channel && (
+        {target && (
           <form onSubmit={send}>
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message #${channel.name}`} aria-label="Message" maxLength={2000} />
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message ${title}`} aria-label="Message" maxLength={2000} />
             <button>Send</button>
           </form>
         )}

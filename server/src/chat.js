@@ -2,6 +2,30 @@ import { parse } from "cookie";
 import { readToken } from "./auth.js";
 import { db } from "./db.js";
 
+// Returns the room for a channel ("12") or a direct message ("dm:7"), or null if not allowed.
+async function findRoom(target, userId) {
+  const match = /^(dm:)?(\d{1,9})$/.exec(String(target));
+  if (!match) return null;
+  const id = Number(match[2]);
+
+  if (!match[1]) {
+    const { rowCount } = await db.query(
+      `SELECT 1 FROM channels c JOIN members m ON m.team_id = c.team_id
+       WHERE c.id = $1 AND m.user_id = $2`,
+      [id, userId],
+    );
+    return rowCount ? String(id) : null;
+  }
+
+  const { rowCount } = await db.query(
+    `SELECT 1 FROM members a JOIN members b ON a.team_id = b.team_id
+     WHERE a.user_id = $1 AND b.user_id = $2`,
+    [userId, id],
+  );
+  if (!rowCount || id === userId) return null;
+  return `dm:${Math.min(id, userId)}-${Math.max(id, userId)}`;
+}
+
 export function chat(io) {
   io.use((socket, next) => {
     const user = readToken(parse(socket.handshake.headers.cookie ?? "").token);
@@ -19,16 +43,11 @@ export function chat(io) {
   io.on("connection", (socket) => {
     const { user } = socket.data;
 
-    socket.on("join", async (channelId, done) => {
-      if (!/^\d{1,9}$/.test(String(channelId)) || typeof done !== "function") return;
+    socket.on("join", async (target, done) => {
+      if (typeof done !== "function") return;
       try {
-        const allowed = await db.query(
-          `SELECT 1 FROM channels c JOIN members m ON m.team_id = c.team_id
-           WHERE c.id = $1 AND m.user_id = $2`,
-          [channelId, user.id],
-        );
-        if (!allowed.rowCount) return;
-        const room = String(channelId);
+        const room = await findRoom(target, user.id);
+        if (!room) return;
         socket.data.room = room;
         await socket.join(room);
         const { rows } = await db.query(
